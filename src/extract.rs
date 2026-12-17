@@ -1,6 +1,6 @@
 //! Price, currency and availability extraction.
 //!
-//! Order (see CLAUDE.md): JSON-LD `Product` first, CSS selectors second.
+//! Order: JSON-LD `Product` first, CSS selectors second.
 //! A price is never invented: when nothing valid is found the caller gets `None`.
 
 use std::str::FromStr;

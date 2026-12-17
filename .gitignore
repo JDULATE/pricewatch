@@ -1,3 +1,6 @@
 /target/
 .env
 productos.toml
+
+# Local checkout of the data branch (see README)
+/data/
