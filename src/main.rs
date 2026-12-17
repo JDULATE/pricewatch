@@ -3,6 +3,7 @@
 #[allow(dead_code)]
 mod config;
 mod evaluate;
+#[allow(dead_code)]
 mod extract;
 mod fetch;
 mod mailer;
