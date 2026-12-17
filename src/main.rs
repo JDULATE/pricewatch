@@ -7,6 +7,7 @@ mod extract;
 mod fetch;
 mod mailer;
 mod report;
+#[allow(dead_code)]
 mod state;
 
 fn main() {

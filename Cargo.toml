@@ -16,7 +16,7 @@ governor = "0.8"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "tokio1"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 robotstxt = "0.3"
-rust_decimal = { version = "1", features = ["serde-with-str"] }
+rust_decimal = { version = "1", features = ["serde-with-str", "serde-str"] }
 scraper = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
