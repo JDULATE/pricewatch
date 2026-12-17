@@ -1,0 +1,69 @@
+name: daily
+
+on:
+  schedule:
+    # 12:30 UTC = 6:30 a.m. in Costa Rica (UTC-6, no daylight saving time)
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print the report: no email, no state saved"
+        type: boolean
+        default: false
+
+# Never run two checks at once, and never cancel one that is already running.
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out state branch
+        uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check product list
+        run: |
+          if [ ! -f data/productos.toml ]; then
+            echo "::error::Falta data/productos.toml en la rama data. Copia productos.example.toml a esa rama y completa tus productos."
+            exit 1
+          fi
+
+      - name: Run pricewatch
+        env:
+          MAIL_PROVIDER: ${{ secrets.MAIL_PROVIDER }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: cargo run --release -- run --config data/productos.toml --state data/state.json $DRY_RUN
+
+      # Also runs when the send failed, so the price history is not lost.
+      - name: Save state to the data branch
+        if: ${{ !cancelled() }}
+        working-directory: data
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "chore(data): update state $(date -u +%F)"
+            git push origin HEAD:data
+          else
+            echo "No state changes to save."
+          fi

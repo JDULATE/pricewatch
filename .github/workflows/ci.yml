@@ -2,6 +2,8 @@ name: ci
 
 on:
   push:
+    # The data branch only holds state.json, not a Cargo project.
+    branches-ignore: [data]
   pull_request:
 
 env:
