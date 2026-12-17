@@ -104,6 +104,7 @@ fn single_separator(token: &str, sep: char) -> String {
 }
 
 /// Extracts price data from `application/ld+json` blocks.
+#[cfg(test)]
 pub fn extract_json_ld(html: &str) -> Option<Extracted> {
     json_ld_in(&Html::parse_document(html))
 }
