@@ -5,6 +5,7 @@ mod config;
 mod evaluate;
 #[allow(dead_code)]
 mod extract;
+#[allow(dead_code)]
 mod fetch;
 mod mailer;
 mod report;
