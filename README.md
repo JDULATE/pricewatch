@@ -21,6 +21,17 @@ pricewatch revisa una lista de URLs de productos **una vez al día** y te envía
 
 Se ejecuta en tu propia copia privada del repositorio. El historial de precios se guarda en una rama del mismo repositorio, así que no necesitas servidor ni base de datos.
 
+### Plantilla pública, copia privada
+
+| | Este repositorio (plantilla) | Tu copia privada |
+|---|---|---|
+| Qué es | Código, documentación y workflows | Una copia creada con **Use this template** |
+| Qué contiene | Nada de nadie: ni secretos ni productos | Tus secretos, tu `productos.toml` y tu historial de precios |
+| Dónde viven tus datos | — | Secretos en *GitHub Secrets*; lista e historial en la rama `data` |
+| ¿Ejecuta el job diario? | No (está marcado como plantilla) | Sí, cada día |
+
+Por eso la copia **debe ser privada**: la rama `data` revela qué productos sigues, y en un repositorio público todas las ramas son públicas.
+
 ## Características
 
 - 🔎 **Lectura confiable de precios** — primero datos estructurados `JSON-LD`; si no hay, tus selectores CSS. Nunca inventa un precio
