@@ -12,3 +12,5 @@ url = "https://ejemplo.com/producto/teclado-x"
 target_price = 45000             # opcional
 alert_on_drop_percent = 10       # opcional
 alert_on_stock = true            # avisar al volver a estar en stock
+# price_selector = ".precio"     # opcional: solo si la página no tiene JSON-LD
+# stock_selector = ".stock"      # opcional: texto "agotado" o elemento disabled = sin stock
