@@ -131,3 +131,7 @@ Consulta [CONTRIBUTING.md](CONTRIBUTING.md). Antes de abrir un PR:
 ```bash
 cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 ```
+
+## Licencia
+
+[MIT](LICENSE)
