@@ -1,0 +1,14 @@
+[settings]
+timezone = "America/Costa_Rica"
+currency_default = "CRC"
+send_only_if_changes = false     # true = solo envía cuando hay algo que reportar
+min_seconds_per_domain = 10      # intervalo mínimo entre peticiones al mismo dominio
+max_requests_per_domain = 5      # tope diario por dominio
+user_agent = "pricewatch/0.1 (+https://github.com/TU_USUARIO/pricewatch)"
+
+[[product]]
+name = "Teclado mecánico X"
+url = "https://ejemplo.com/producto/teclado-x"
+target_price = 45000             # opcional
+alert_on_drop_percent = 10       # opcional
+alert_on_stock = true            # avisar al volver a estar en stock
