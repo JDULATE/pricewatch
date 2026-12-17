@@ -105,7 +105,10 @@ fn single_separator(token: &str, sep: char) -> String {
 
 /// Extracts price data from `application/ld+json` blocks.
 pub fn extract_json_ld(html: &str) -> Option<Extracted> {
-    let doc = Html::parse_document(html);
+    json_ld_in(&Html::parse_document(html))
+}
+
+fn json_ld_in(doc: &Html) -> Option<Extracted> {
     let selector = Selector::parse(r#"script[type="application/ld+json" i]"#).ok()?;
     for script in doc.select(&selector) {
         let text: String = script.text().collect();
@@ -222,9 +225,205 @@ fn map_availability(raw: &str) -> Option<bool> {
     }
 }
 
+/// Why no price could be extracted. Messages are shown in the report.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ExtractError {
+    #[error("la página no tiene JSON-LD con precio y el producto no define price_selector")]
+    NoPriceSource,
+    #[error("el selector '{0}' no es válido")]
+    InvalidSelector(String),
+    #[error("el selector '{0}' no coincide con ningún elemento de la página")]
+    SelectorNoMatch(String),
+    #[error("el selector '{selector}' devolvió '{text}', que no es un precio válido")]
+    BadPriceText { selector: String, text: String },
+}
+
+/// Full extraction: JSON-LD first, then the configured CSS selectors.
+pub fn extract(
+    html: &str,
+    price_selector: Option<&str>,
+    stock_selector: Option<&str>,
+) -> Result<Extracted, ExtractError> {
+    let doc = Html::parse_document(html);
+
+    if let Some(mut found) = json_ld_in(&doc) {
+        if found.in_stock.is_none() {
+            if let Some(sel) = stock_selector {
+                found.in_stock = stock_from_selector(&doc, sel)?;
+            }
+        }
+        return Ok(found);
+    }
+
+    let sel = price_selector.ok_or(ExtractError::NoPriceSource)?;
+    let (price, currency) = price_from_selector(&doc, sel)?;
+    let in_stock = match stock_selector {
+        Some(s) => stock_from_selector(&doc, s)?,
+        None => None,
+    };
+    Ok(Extracted {
+        price,
+        currency,
+        in_stock,
+        method: Method::Selectors,
+    })
+}
+
+fn parse_selector(sel: &str) -> Result<Selector, ExtractError> {
+    Selector::parse(sel).map_err(|_| ExtractError::InvalidSelector(sel.to_string()))
+}
+
+fn element_text(el: scraper::ElementRef) -> String {
+    el.text()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn price_from_selector(doc: &Html, sel: &str) -> Result<(Decimal, Option<String>), ExtractError> {
+    let selector = parse_selector(sel)?;
+    let el = doc
+        .select(&selector)
+        .next()
+        .ok_or_else(|| ExtractError::SelectorNoMatch(sel.to_string()))?;
+
+    let text = element_text(el);
+    let candidates = [
+        el.value().attr("content").map(str::to_string),
+        el.value().attr("data-price").map(str::to_string),
+        Some(text.clone()),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        if let Some(price) = parse_price(&candidate).filter(|p| *p > Decimal::ZERO) {
+            return Ok((price, detect_currency(&candidate)));
+        }
+    }
+    Err(ExtractError::BadPriceText {
+        selector: sel.to_string(),
+        text,
+    })
+}
+
+fn detect_currency(text: &str) -> Option<String> {
+    let upper = text.to_uppercase();
+    if upper.contains("US$") || upper.contains("USD") {
+        Some("USD".into())
+    } else if upper.contains('₡') || upper.contains("CRC") {
+        Some("CRC".into())
+    } else if upper.contains('€') || upper.contains("EUR") {
+        Some("EUR".into())
+    } else {
+        None
+    }
+}
+
+/// `Ok(None)` when the selector matches nothing (availability unknown).
+fn stock_from_selector(doc: &Html, sel: &str) -> Result<Option<bool>, ExtractError> {
+    const OUT_OF_STOCK: [&str; 7] = [
+        "agotado",
+        "sin stock",
+        "sin existencias",
+        "no disponible",
+        "out of stock",
+        "sold out",
+        "unavailable",
+    ];
+    let selector = parse_selector(sel)?;
+    let Some(el) = doc.select(&selector).next() else {
+        return Ok(None);
+    };
+    if el.value().attr("disabled").is_some() {
+        return Ok(Some(false));
+    }
+    let text = element_text(el).to_lowercase();
+    Ok(Some(!OUT_OF_STOCK.iter().any(|w| text.contains(w))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SEL_PRICE: &str = include_str!("../tests/fixtures/selectors_price.html");
+    const SEL_ATTR: &str = include_str!("../tests/fixtures/selectors_attr_outofstock.html");
+    const SEL_BAD: &str = include_str!("../tests/fixtures/selectors_bad_price.html");
+
+    #[test]
+    fn selectors_read_text_and_stock() {
+        let e = extract(SEL_PRICE, Some(".precio"), Some(".stock")).unwrap();
+        assert_eq!(e.price, "45000".parse().unwrap());
+        assert_eq!(e.currency.as_deref(), Some("CRC"));
+        assert_eq!(e.in_stock, Some(true));
+        assert_eq!(e.method, Method::Selectors);
+    }
+
+    #[test]
+    fn selectors_prefer_data_attributes_over_text() {
+        let e = extract(SEL_ATTR, Some("#p"), None).unwrap();
+        assert_eq!(e.price, "1299.99".parse().unwrap());
+        assert_eq!(e.in_stock, None);
+    }
+
+    #[test]
+    fn selectors_detect_currency_from_content_attribute() {
+        let e = extract(SEL_ATTR, Some("meta.p2"), Some(".stock")).unwrap();
+        assert_eq!(e.price, "1299.99".parse().unwrap());
+        assert_eq!(e.currency.as_deref(), Some("USD"));
+        assert_eq!(e.in_stock, Some(false));
+    }
+
+    #[test]
+    fn disabled_element_means_out_of_stock() {
+        let e = extract(SEL_ATTR, Some("#p"), Some("button.buy")).unwrap();
+        assert_eq!(e.in_stock, Some(false));
+    }
+
+    #[test]
+    fn stock_selector_without_match_is_unknown() {
+        let e = extract(SEL_PRICE, Some(".precio"), Some(".nope")).unwrap();
+        assert_eq!(e.in_stock, None);
+    }
+
+    #[test]
+    fn json_ld_wins_over_selectors() {
+        let html = include_str!("../tests/fixtures/jsonld_simple.html");
+        let e = extract(html, Some(".precio"), None).unwrap();
+        assert_eq!(e.method, Method::JsonLd);
+    }
+
+    #[test]
+    fn stock_selector_fills_missing_json_ld_availability() {
+        let html = r#"<script type="application/ld+json">
+            {"@type":"Product","offers":{"price":"100","priceCurrency":"CRC"}}</script>
+            <p class="s">Agotado</p>"#;
+        let e = extract(html, None, Some(".s")).unwrap();
+        assert_eq!(e.method, Method::JsonLd);
+        assert_eq!(e.in_stock, Some(false));
+    }
+
+    #[test]
+    fn errors_explain_what_failed() {
+        assert_eq!(
+            extract(SEL_PRICE, None, None),
+            Err(ExtractError::NoPriceSource)
+        );
+        assert_eq!(
+            extract(SEL_PRICE, Some(".nope"), None),
+            Err(ExtractError::SelectorNoMatch(".nope".into()))
+        );
+        assert_eq!(
+            extract(SEL_BAD, Some(".precio"), None),
+            Err(ExtractError::BadPriceText {
+                selector: ".precio".into(),
+                text: "Consultar precio".into()
+            })
+        );
+        assert_eq!(
+            extract(SEL_PRICE, Some("div["), None),
+            Err(ExtractError::InvalidSelector("div[".into()))
+        );
+    }
 
     fn dec(s: &str) -> Decimal {
         s.parse().unwrap()
