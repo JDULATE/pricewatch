@@ -8,6 +8,7 @@ mod evaluate;
 mod extract;
 #[allow(dead_code)]
 mod fetch;
+#[allow(dead_code)]
 mod mailer;
 #[allow(dead_code)]
 mod report;
